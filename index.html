@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Voice Buddy</title>
+<style>
+:root {
+  --ink: #0E3B43;
+  --ink-2: #14505A;
+  --paper: #F4F1E8;
+  --haldi: #F2A93B;
+  --haldi-deep: #D98A12;
+  --me: #1F6B76;
+  --err: #FFB4A2;
+}
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; }
+body {
+  background: var(--ink);
+  color: var(--paper);
+  font-family: "Noto Sans Devanagari", "Noto Sans", system-ui, sans-serif;
+  display: flex; flex-direction: column;
+  padding: env(safe-area-inset-top, 0) 0 env(safe-area-inset-bottom, 0);
+}
+header { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 6px; gap: 10px; }
+.langs { display: flex; background: var(--ink-2); border-radius: 999px; padding: 4px; }
+.langs button {
+  border: 0; background: transparent; color: var(--paper); opacity: .7;
+  font: inherit; font-size: 15px; padding: 8px 14px; border-radius: 999px;
+}
+.langs button[aria-pressed="true"] { background: var(--paper); color: var(--ink); opacity: 1; font-weight: 600; }
+.icon-btn { border: 0; background: var(--ink-2); color: var(--paper); font: inherit; font-size: 15px; padding: 9px 14px; border-radius: 999px; }
+main#log { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+.empty { margin: auto; text-align: center; opacity: .75; line-height: 1.6; max-width: 26ch; }
+.msg { max-width: 85%; padding: 11px 15px; border-radius: 18px; line-height: 1.5; font-size: 17px; white-space: pre-wrap; }
+.msg.me { align-self: flex-end; background: var(--me); border-bottom-right-radius: 5px; }
+.msg.bot { align-self: flex-start; background: var(--paper); color: var(--ink); border-bottom-left-radius: 5px; }
+.msg.live { opacity: .6; }
+.msg.err { background: transparent; color: var(--err); border: 1px solid var(--err); align-self: stretch; max-width: 100%; font-size: 15px; }
+footer { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 8px 16px 22px; }
+#status { min-height: 1.4em; font-size: 15px; opacity: .85; }
+#orb {
+  width: 112px; height: 112px; border-radius: 50%; border: 0;
+  background: var(--haldi); color: var(--ink);
+  font-size: 40px; display: grid; place-items: center;
+  box-shadow: 0 0 0 10px rgba(242,169,59,.18);
+  transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
+}
+#orb:active { transform: scale(.96); }
+#orb[data-state="listening"] { background: var(--paper); animation: pulse 1.2s ease-in-out infinite; }
+#orb[data-state="thinking"] { background: var(--haldi-deep); box-shadow: 0 0 0 16px rgba(217,138,18,.25); }
+#orb[data-state="speaking"] { background: var(--haldi); box-shadow: 0 0 0 18px rgba(242,169,59,.3); }
+@keyframes pulse { 0%,100% { box-shadow: 0 0 0 8px rgba(244,241,232,.2); } 50% { box-shadow: 0 0 0 26px rgba(244,241,232,.06); } }
+@media (prefers-reduced-motion: reduce) { #orb[data-state="listening"] { animation: none; box-shadow: 0 0 0 18px rgba(244,241,232,.25); } }
+.chip { border: 1.5px solid var(--haldi); background: transparent; color: var(--paper); font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 999px; }
+.chip[aria-pressed="true"] { background: var(--haldi); color: var(--ink); font-weight: 600; }
+button:focus-visible { outline: 3px solid var(--haldi); outline-offset: 2px; }
+
+dialog { border: 0; border-radius: 20px; background: var(--paper); color: var(--ink); padding: 20px; width: min(92vw, 420px); }
+dialog::backdrop { background: rgba(0,0,0,.55); }
+dialog h2 { font-size: 20px; margin-bottom: 14px; }
+dialog label { display: block; font-size: 15px; margin: 12px 0 6px; }
+dialog input[type=password], dialog input[type=text] { width: 100%; padding: 11px 12px; border-radius: 10px; border: 1.5px solid #b9b4a3; font: inherit; background: #fff; color: var(--ink); }
+dialog .row { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 15px; }
+dialog .hint { font-size: 13px; opacity: .75; margin-top: 6px; line-height: 1.45; }
+dialog .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+dialog .actions button { font: inherit; border: 0; border-radius: 999px; padding: 10px 18px; background: transparent; color: var(--ink); }
+dialog .actions button.primary { background: var(--ink); color: var(--paper); }
+</style>
+</head>
+<body>
+<header>
+  <div class="langs" role="group" aria-label="Speaking language">
+    <button data-lang="hi" aria-pressed="false">हिंदी</button>
+    <button data-lang="mr" aria-pressed="true">मराठी</button>
+    <button data-lang="en" aria-pressed="false">English</button>
+  </div>
+  <button class="icon-btn" id="settingsBtn">Settings</button>
+</header>
+
+<main id="log" aria-live="polite">
+  <p class="empty" id="empty">Pick a language, tap the orb and speak. Try “open YouTube” or “7 वाजता अलार्म”.</p>
+</main>
+
+<footer>
+  <div id="status">Tap to speak</div>
+  <button id="orb" data-state="idle" aria-label="Tap to speak">🎙</button>
+  <button id="hf" class="chip" aria-pressed="false">Hands-free: off</button>
+</footer>
+
+<dialog id="settings">
+  <h2>Settings</h2>
+  <label for="key">Anthropic API key</label>
+  <input id="key" type="password" autocomplete="off" placeholder="sk-ant-...">
+  <p class="hint">Stored only on this phone. Needed for the AI answers.</p>
+  <label for="wkey">Picovoice key (for the wake word)</label>
+  <input id="wkey" type="password" autocomplete="off" placeholder="Paste AccessKey">
+  <p class="hint">Free at console.picovoice.ai. Stored only on this phone.</p>
+  <div class="row">
+    <input id="offline" type="checkbox">
+    <label for="offline" style="margin:0">Prefer offline speech recognition</label>
+  </div>
+  <p class="hint">Offline works only if the language pack is downloaded in Google speech settings.</p>
+  <div class="actions">
+    <button id="cancel">Cancel</button>
+    <button id="save" class="primary">Save</button>
+  </div>
+</dialog>
+
+<script>
+(function () {
+  var lang = localStorage.getItem('lang') || 'mr';
+  var offline = localStorage.getItem('offline') === '1';
+  var history = [];
+  var state = 'idle';
+  var liveEl = null;
+
+  var log = document.getElementById('log');
+  var orb = document.getElementById('orb');
+  var statusEl = document.getElementById('status');
+  var dlg = document.getElementById('settings');
+
+  var STATUS = {
+    idle: 'Tap to speak',
+    listening: 'Listening…',
+    thinking: 'Thinking…',
+    speaking: 'Speaking… tap to stop'
+  };
+
+  var ERRORS = {
+    '-1': 'Speech recognition is not available on this phone. Install or enable the Google app.',
+    '1': 'Network timeout. Check your internet.',
+    '2': 'No internet, and offline speech is not ready for this language.',
+    '3': 'Microphone problem. Close other apps using the mic.',
+    '5': 'Something went wrong with speech recognition. Try again.',
+    '6': 'I did not hear anything. Tap and speak again.',
+    '7': 'I could not understand that. Try again.',
+    '8': 'Speech recognition is busy. Try again in a moment.',
+    '9': 'Microphone permission is missing. Allow it in app settings, then tap again.',
+    '12': 'This language is not supported by speech recognition on this phone.',
+    '13': 'This language pack is not downloaded. Open Google speech settings and download it for offline use.'
+  };
+
+  function setState(s) {
+    state = s;
+    orb.dataset.state = s;
+    statusEl.textContent = (s === 'idle' && hf) ? ('Say "' + Android.wakeWord() + '" or tap') : (STATUS[s] || '');
+    if (s === 'idle' && hf) scheduleWake();
+    orb.setAttribute('aria-label', STATUS[s]);
+  }
+
+  function add(cls, text) {
+    var e = document.getElementById('empty');
+    if (e) e.remove();
+    var d = document.createElement('div');
+    d.className = 'msg ' + cls;
+    d.textContent = text;
+    log.appendChild(d);
+    log.scrollTop = log.scrollHeight;
+    return d;
+  }
+
+  function langButtons() {
+    document.querySelectorAll('.langs button').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.lang === lang ? 'true' : 'false');
+    });
+  }
+  langButtons();
+
+  document.querySelectorAll('.langs button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      lang = b.dataset.lang;
+      localStorage.setItem('lang', lang);
+      langButtons();
+    });
+  });
+
+  orb.addEventListener('click', function () {
+    if (state === 'idle') {
+      if (!Android.hasKey()) { add('err', 'Add your API key in Settings first.'); return; }
+      beginListening();
+    } else if (state === 'listening') {
+      Android.stopListening();
+    } else if (state === 'speaking') {
+      Android.stopSpeaking();
+    }
+  });
+
+
+
+  // ---------- Hands-free (wake word) ----------
+  var hf = localStorage.getItem('hf') === '1';
+  var hfBtn = document.getElementById('hf');
+
+  function hfRefresh() {
+    hfBtn.setAttribute('aria-pressed', hf ? 'true' : 'false');
+    hfBtn.textContent = hf ? 'Hands-free: on' : 'Hands-free: off';
+  }
+
+  function beginListening() {
+    setState('listening');
+    Android.stopWake();
+    setTimeout(function () { Android.startListening(lang, offline); }, 300);
+  }
+
+  function scheduleWake() {
+    setTimeout(function () { if (hf && state === 'idle') Android.startWake(); }, 500);
+  }
+
+  hfBtn.addEventListener('click', function () {
+    if (!hf) {
+      if (!Android.hasWakeKey()) { add('err', 'Add your Picovoice key in Settings first.'); return; }
+      hf = true;
+      Android.setHandsFree(true);
+    } else {
+      hf = false;
+      Android.setHandsFree(false);
+    }
+    localStorage.setItem('hf', hf ? '1' : '0');
+    hfRefresh();
+    setState(state);
+    if (hf && state === 'idle') Android.startWake();
+  });
+
+  window.onWake = function () { if (state === 'idle') beginListening(); };
+  window.onResumed = function () { if (hf && state === 'idle') Android.startWake(); };
+  window.onWakeError = function (m) {
+    add('err', m);
+    hf = false;
+    localStorage.setItem('hf', '0');
+    Android.setHandsFree(false);
+    hfRefresh();
+    setState(state);
+  };
+
+  // ---------- Offline voice commands (no internet needed) ----------
+  var DIG = {'०':'0','१':'1','२':'2','३':'3','४':'4','५':'5','६':'6','७':'7','८':'8','९':'9'};
+  var ALIAS = {
+    'यूट्यूब':'youtube','यूट्युब':'youtube','युट्यूब':'youtube',
+    'व्हॉट्सअ‍ॅप':'whatsapp','व्हॉट्सॲप':'whatsapp','व्हाट्सएप':'whatsapp','व्हॉट्सएप':'whatsapp','वॉट्सऍप':'whatsapp','व्हाट्सऐप':'whatsapp','व्हॉट्सअॅप':'whatsapp',
+    'कॅमेरा':'camera','कैमरा':'camera','कैमेरा':'camera',
+    'क्रोम':'chrome','गूगल':'google','गुगल':'google',
+    'मॅप्स':'maps','मैप्स':'maps','नकाशा':'maps',
+    'इन्स्टाग्राम':'instagram','इंस्टाग्राम':'instagram',
+    'सेटिंग्ज':'settings','सेटिंग्स':'settings','सेटिंग':'settings',
+    'गॅलरी':'gallery','गैलरी':'gallery','फोटो':'photos','फोटोज':'photos',
+    'कॅल्क्युलेटर':'calculator','कैलकुलेटर':'calculator','कॅलक्युलेटर':'calculator',
+    'घड्याळ':'clock','घड़ी':'clock','क्लॉक':'clock',
+    'मेसेज':'messages','मैसेज':'messages','संदेश':'messages',
+    'फेसबुक':'facebook','टेलिग्राम':'telegram','स्पॉटिफाय':'spotify',
+    'कॅलेंडर':'calendar','कैलेंडर':'calendar',
+    'प्ले स्टोअर':'play store','प्ले स्टोर':'play store',
+    'पेटीएम':'paytm','फोनपे':'phonepe','जीपे':'gpay','गूगल पे':'gpay','फोन':'phone','डायलर':'phone'
+  };
+  var PERIODS = {
+    hi: ['रात','सुबह','दोपहर','शाम'],
+    mr: ['रात्री','सकाळी','दुपारी','संध्याकाळी']
+  };
+  var REPLY = {
+    hi: {
+      open: function (x) { return x + ' खोल रहा हूँ'; },
+      alarm: function (t) { return t + ' का अलार्म सेट कर दिया'; },
+      call: function (x) { return x + ' को फोन लगा रहा हूँ'; },
+      torchOn: 'टॉर्च चालू कर दी', torchOff: 'टॉर्च बंद कर दी',
+      alarmNoTime: 'किस समय का अलार्म लगाऊँ? जैसे, सुबह 7 बजे अलार्म',
+      time: function (s) { return 'अभी ' + s + ' बजे हैं'; },
+      err: { noapp: 'यह ऐप नहीं मिला', nocontact: 'यह कॉन्टैक्ट नहीं मिला', perm: 'कॉन्टैक्ट की अनुमति दें, फिर दोबारा बोलें', fail: 'यह नहीं हो पाया' }
+    },
+    mr: {
+      open: function (x) { return x + ' उघडत आहे'; },
+      alarm: function (t) { return t + ' चा अलार्म लावला'; },
+      call: function (x) { return x + ' ला फोन लावत आहे'; },
+      torchOn: 'टॉर्च चालू केला', torchOff: 'टॉर्च बंद केला',
+      alarmNoTime: 'किती वाजताचा अलार्म लावू? उदा. सकाळी 7 वाजता अलार्म',
+      time: function (s) { return 'आत्ता ' + s + ' वाजले आहेत'; },
+      err: { noapp: 'हे ॲप सापडले नाही', nocontact: 'हा संपर्क सापडला नाही', perm: 'संपर्कांची परवानगी द्या आणि पुन्हा सांगा', fail: 'हे जमले नाही' }
+    },
+    en: {
+      open: function (x) { return 'Opening ' + x; },
+      alarm: function (t) { return 'Alarm set for ' + t; },
+      call: function (x) { return 'Calling ' + x; },
+      torchOn: 'Torch is on', torchOff: 'Torch is off',
+      alarmNoTime: 'What time should I set the alarm for? For example, alarm at 7 am.',
+      time: function (s) { return 'It is ' + s; },
+      err: { noapp: 'I could not find that app', nocontact: 'I could not find that contact', perm: 'Allow contacts permission, then ask again', fail: 'That did not work' }
+    }
+  };
+
+  REPLY.hi.wa = function (x) { return x + ' के लिए संदेश तैयार है, भेजें दबाइए'; };
+  REPLY.mr.wa = function (x) { return x + ' साठी संदेश तयार आहे, पाठवा दाबा'; };
+  REPLY.en.wa = function (x) { return 'Message to ' + x + ' is ready. Tap send.'; };
+  REPLY.hi.play = function (x) { return x + ' चला रहा हूँ'; };
+  REPLY.mr.play = function (x) { return x + ' लावतो'; };
+  REPLY.en.play = function (x) { return 'Playing ' + x; };
+
+  function normalize(t) {
+    return t.replace(/[०-९]/g, function (d) { return DIG[d]; })
+            .toLowerCase().replace(/[,!?।]/g, ' ').replace(/\.$/, '')
+            .replace(/\s+/g, ' ').trim();
+  }
+
+  function appName(s) {
+    s = s.replace(/\s+(app|ॲप|अ‍ॅप|ऐप|एप)$/, '').trim();
+    return ALIAS[s] || ALIAS[s.replace(/\s+/g, '')] || s;
+  }
+
+  function fmtTime(h, m) {
+    var mm = (m < 10 ? '0' : '') + m;
+    var hh = h % 12 || 12;
+    if (lang === 'en') return hh + ':' + mm + (h < 12 ? ' AM' : ' PM');
+    var p = PERIODS[lang];
+    var w = (h >= 5 && h < 12) ? p[1] : (h >= 12 && h < 16) ? p[2] : (h >= 16 && h < 20) ? p[3] : p[0];
+    return w + ' ' + hh + ':' + mm;
+  }
+
+  function parseCommand(raw) {
+    var t = normalize(raw), m;
+
+    if (/(torch|flash ?light|टॉर्च|टार्च|फ्लॅश ?लाइट|फ्लैश ?लाइट)/.test(t)) {
+      return { type: 'torch', on: !/(\boff\b|बंद)/.test(t) };
+    }
+
+    if (/(alarm|अलार्म|अलारम|गजर)/.test(t)) {
+      m = t.match(/(\d{1,2})(?:[:.](\d{2}))?/);
+      if (!m) return { type: 'alarm_notime' };
+      var h = +m[1], mi = m[2] ? +m[2] : 0;
+      if (h > 23 || mi > 59) return { type: 'alarm_notime' };
+      var pm = /(\bpm\b|p\.m|शाम|संध्याकाळी|दुपार|दोपहर|रात|evening|night|afternoon)/.test(t);
+      var am = /(\bam\b|a\.m|सुबह|सकाळी|सवेरे|morning)/.test(t);
+      if (h <= 12) {
+        if (pm && h < 12) h += 12;
+        else if (am && h === 12) h = 0;
+        else if (!pm && !am) {
+          var now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
+          var a = (h % 12) * 60 + mi, b = a + 720;
+          var da = (a - nowMin + 1440) % 1440, db = (b - nowMin + 1440) % 1440;
+          h = da <= db ? h % 12 : (h % 12) + 12;
+        }
+      }
+      return { type: 'alarm', h: h, m: mi };
+    }
+
+    m = t.match(/^(?:send\s+)?(?:a\s+)?(?:whatsapp|whats app|message|text)(?:\s+message)?\s+(?:to\s+)?(.+?)\s+(?:saying|that says|that|say)\s+(.+)$/) ||
+        t.match(/^(.+?)(?:\s+(?:को|ला))?\s+(?:व्हाट्सएप|व्हाट्सऐप|व्हॉट्सऐप|व्हॉट्सएप|व्हॉट्सअ‍ॅप|व्हॉट्सॲप|व्हॉट्सअॅप|वॉट्सऍप|whatsapp|मैसेज|मेसेज|संदेश)\s*(?:भेजो|भेज|करो|कर|करा|पाठवा|पाठव|send)?\s*(?:कि|की|म्हणून)?\s*(.+)$/);
+    if (m && m[2] !== undefined || (m && m.length === 3)) {
+      return { type: 'wa', name: m[1].trim(), text: m[2].trim() };
+    }
+
+    m = t.match(/^(?:call|phone|dial)\s+(.+)$/) ||
+        t.match(/^(.+?)(?:\s+(?:को|ला))?\s+(?:फोन|फ़ोन|कॉल)\s*(?:कर|करा|करो|करें|लगाओ|लगा|लावा|लाव)?$/);
+    if (m) {
+      var name = m[1].trim(), digits = name.replace(/\s/g, '');
+      if (/^\+?\d{5,}$/.test(digits)) return { type: 'call', number: digits };
+      return { type: 'call', name: name };
+    }
+
+    m = t.match(/^(?:open|launch|start|ओपन|उघडा|उघड|खोलो|खोलिए)\s+(.+)$/) ||
+        t.match(/^(.+?)\s+(?:उघडा|उघड|खोलो|खोलिए|खोल|ओपन करा|ओपन करो|ओपन कर|चालू करा|चालू कर|सुरू करा|सुरू कर|शुरू करो|शुरू कर)$/);
+    if (m) return { type: 'open', name: appName(m[1].trim()) };
+
+    m = t.match(/^play\s+(.+)$/) ||
+        t.match(/^(.+?)\s+(?:बजाओ|बजाइए|चलाओ|सुनाओ|लगाओ|वाजव|वाजवा|चालव|चालवा|ऐकव|ऐकवा|लावा|लाव)$/);
+    if (m) {
+      var q = m[1].trim();
+      var yt = /(youtube|you tube|यूट्यूब|युट्यूब)/.test(q);
+      q = q.replace(/^(?:youtube|you tube|यूट्यूब|युट्यूब)\s*(?:पर|वर|वरती)?\s+/, '')
+           .replace(/\s*(?:on|in)\s+(?:youtube|you tube)$/, '')
+           .replace(/\s*(?:यूट्यूब|युट्यूब)\s*(?:पर|वर|वरती)?$/, '').trim();
+      if (q) return { type: 'play', query: q, youtube: yt };
+    }
+
+    if (/(what.?s the time|what time|current time|time kya|कितने बजे|समय क्या|किती वाजले|वेळ काय|वाजले)/.test(t)) {
+      return { type: 'time' };
+    }
+    return null;
+  }
+
+  function runCommand(c) {
+    var R = REPLY[lang];
+    if (c.type === 'alarm_notime') return R.alarmNoTime;
+    if (c.type === 'time') {
+      var n = new Date();
+      return R.time(fmtTime(n.getHours(), n.getMinutes()));
+    }
+    var res;
+    try { res = JSON.parse(Android.act(JSON.stringify(c))); } catch (e) { res = { ok: false, err: 'fail' }; }
+    if (!res.ok) return R.err[res.err] || R.err.fail;
+    if (c.type === 'open') return R.open(res.label);
+    if (c.type === 'alarm') return R.alarm(fmtTime(c.h, c.m));
+    if (c.type === 'call') return R.call(res.label);
+    if (c.type === 'wa') return R.wa(res.label);
+    if (c.type === 'play') return R.play(res.label);
+    if (c.type === 'torch') return c.on ? R.torchOn : R.torchOff;
+    return R.err.fail;
+  }
+
+  // Called from Android
+  window.onState = function (s) { setState(s); };
+
+  window.onPartial = function (t) {
+    if (!liveEl) liveEl = add('me live', t);
+    else liveEl.textContent = t;
+    log.scrollTop = log.scrollHeight;
+  };
+
+  window.onHeard = function (t) {
+    if (liveEl) { liveEl.remove(); liveEl = null; }
+    add('me', t);
+    var cmd = parseCommand(t);
+    if (cmd) {
+      var r = runCommand(cmd);
+      add('bot', r);
+      setState('speaking');
+      Android.speak(r, lang);
+      return;
+    }
+    history.push({ role: 'user', content: t });
+    history = history.slice(-12);
+    setState('thinking');
+    Android.ask(JSON.stringify(history));
+  };
+
+  window.onReply = function (t) {
+    history.push({ role: 'assistant', content: t });
+    history = history.slice(-12);
+    add('bot', t);
+    setState('speaking');
+    Android.speak(t, lang);
+  };
+
+  window.onSpeakDone = function () { if (state === 'speaking') setState('idle'); };
+
+  window.onAskError = function (m) {
+    history.pop();
+    add('err', m);
+    setState('idle');
+  };
+
+  window.onListenError = function (code) {
+    if (liveEl) { liveEl.remove(); liveEl = null; }
+    add('err', ERRORS[String(code)] || ('Speech recognition error ' + code + '.'));
+    setState('idle');
+  };
+
+  window.onNote = function (m) { add('err', m); };
+
+  // Settings
+  document.getElementById('settingsBtn').addEventListener('click', function () {
+    document.getElementById('key').value = '';
+    document.getElementById('key').placeholder = Android.hasKey() ? 'Key saved. Type to replace.' : 'sk-ant-...';
+    document.getElementById('wkey').value = '';
+    document.getElementById('wkey').placeholder = Android.hasWakeKey() ? 'Key saved. Type to replace.' : 'Paste AccessKey';
+    document.getElementById('offline').checked = offline;
+    dlg.showModal();
+  });
+  document.getElementById('cancel').addEventListener('click', function () { dlg.close(); });
+  document.getElementById('save').addEventListener('click', function () {
+    var k = document.getElementById('key').value.trim();
+    if (k) Android.saveKey(k);
+    var wk = document.getElementById('wkey').value.trim();
+    if (wk) Android.saveWakeKey(wk);
+    offline = document.getElementById('offline').checked;
+    localStorage.setItem('offline', offline ? '1' : '0');
+    dlg.close();
+  });
+
+  hfRefresh();
+  if (hf && Android.hasWakeKey()) Android.setHandsFree(true); else hf = false;
+  hfRefresh();
+  setState('idle');
+})();
+</script>
+</body>
+</html>
